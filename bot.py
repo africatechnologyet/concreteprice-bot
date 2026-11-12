@@ -28,10 +28,43 @@ def calc_fixed_cost(fc):
     bd,total={},0
     for item,c in fc.items(): bd[item]={"cost":c};total+=c
     return bd,total
-def calc_transport(volume,pump_total,distance_km,fuel_price):
-    pump_per_m3=pump_total/volume;trucks=math.ceil(volume/TRUCK_CAPACITY)
-    total_liters=trucks*distance_km*FUEL_CONSUMPTION;fuel_total=total_liters*fuel_price
-    return {"pump_total":pump_total,"pump_per_m3":pump_per_m3,"trucks":trucks,"total_liters":total_liters,"fuel_total":fuel_total,"fuel_per_m3":fuel_total/volume,"distance_km":distance_km,"fuel_price":fuel_price,"volume":volume}
+def calc_transport(volume, pump_total, distance_km, fuel_price):
+    """Calculate transport costs using a fixed 10 m³ capacity per truck.
+
+    Each truck is costed as one full 10 m³ load, including the final
+    truck when the project's remaining volume is less than 10 m³.
+    """
+    if volume <= 0:
+        raise ValueError("Volume must be greater than zero.")
+    if distance_km < 0:
+        raise ValueError("Distance cannot be negative.")
+    if fuel_price < 0:
+        raise ValueError("Fuel price cannot be negative.")
+
+    trucks = math.ceil(volume / TRUCK_CAPACITY)
+    billable_capacity = trucks * TRUCK_CAPACITY
+    pump_per_m3 = pump_total / volume
+
+    # Fuel is consumed once per truck trip over the entered distance.
+    total_liters = trucks * distance_km * FUEL_CONSUMPTION
+    fuel_total = total_liters * fuel_price
+
+    # Allocate the total trip fuel cost across 10 m³ for every truck.
+    fuel_per_m3 = fuel_total / billable_capacity
+
+    return {
+        "pump_total": pump_total,
+        "pump_per_m3": pump_per_m3,
+        "trucks": trucks,
+        "truck_capacity": TRUCK_CAPACITY,
+        "billable_capacity": billable_capacity,
+        "total_liters": total_liters,
+        "fuel_total": fuel_total,
+        "fuel_per_m3": fuel_per_m3,
+        "distance_km": distance_km,
+        "fuel_price": fuel_price,
+        "volume": volume,
+    }
 def calc_sale_price(grade,uc,fc,mq,transport,margin=None):
     mat_bd,mat_cost=calc_material_cost(grade,uc,mq);fix_bd,fix_cost=calc_fixed_cost(fc)
     if margin is None: margin=DEFAULT_MARGINS[grade]
@@ -48,7 +81,7 @@ def fmt_breakdown(grade,r):
     for m,d in r["mat_bd"].items(): lines.append(f"{m:<14}{d['qty']:>7.2f}{d['unit_cost']:>8.2f}{d['cost']:>10,.2f}")
     lines.append("─"*42)
     for item,d in r["fix_bd"].items(): lines.append(f"{item:<14}{'—':>7}{'—':>8}{d['cost']:>10,.2f}")
-    lines+=[f"{'Pump Cost/m³':<14}{'—':>7}{'—':>8}{t['pump_per_m3']:>10,.2f}",f"{'Fuel Cost/m³':<14}{'—':>7}{'—':>8}{t['fuel_per_m3']:>10,.2f}","─"*42,f"{'Prod Cost':<30}{r['prod_cost']:>10,.2f}",f"{'Margin':<30}{r['margin']*100:>9.1f}%",f"{'Sale Price':<30}{r['sale_price']:>10,.2f}","```","","🚛 *Transport Detail*","```",f"{'Pump Total':<24}ETB {t['pump_total']:>10,.2f}",f"{'Pump per m³':<24}ETB {t['pump_per_m3']:>10,.2f}",f"{'Distance':<24}{t['distance_km']:>10} km",f"{'Trucks':<24}{t['trucks']:>10}",f"{'Total Liters':<24}{t['total_liters']:>10.1f} L",f"{'Fuel/Liter':<24}ETB {t['fuel_price']:>10,.2f}",f"{'Fuel Total':<24}ETB {t['fuel_total']:>10,.2f}",f"{'Fuel per m³':<24}ETB {t['fuel_per_m3']:>10,.2f}","```"]
+    lines+=[f"{'Pump Cost/m³':<14}{'—':>7}{'—':>8}{t['pump_per_m3']:>10,.2f}",f"{'Fuel Cost/m³':<14}{'—':>7}{'—':>8}{t['fuel_per_m3']:>10,.2f}","─"*42,f"{'Prod Cost':<30}{r['prod_cost']:>10,.2f}",f"{'Margin':<30}{r['margin']*100:>9.1f}%",f"{'Sale Price':<30}{r['sale_price']:>10,.2f}","```","","🚛 *Transport Detail*","```",f"{'Pump Total':<24}ETB {t['pump_total']:>10,.2f}",f"{'Pump per m³':<24}ETB {t['pump_per_m3']:>10,.2f}",f"{'Distance':<24}{t['distance_km']:>10} km",f"{'Truck Capacity':<24}{t['truck_capacity']:>10} m³",f"{'Trucks':<24}{t['trucks']:>10}",f"{'Billable Capacity':<24}{t['billable_capacity']:>10} m³",f"{'Total Liters':<24}{t['total_liters']:>10.1f} L",f"{'Fuel/Liter':<24}ETB {t['fuel_price']:>10,.2f}",f"{'Fuel Total':<24}ETB {t['fuel_total']:>10,.2f}",f"{'Fuel per m³':<24}ETB {t['fuel_per_m3']:>10,.2f}","```"]
     return "\n".join(lines)
 def costs_text(ctx):
     uc=get_uc(ctx);fc=get_fc(ctx)
