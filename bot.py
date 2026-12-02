@@ -29,7 +29,7 @@ def calc_fixed_cost(fc):
     bd,total={},0
     for item,c in fc.items(): bd[item]={"cost":c};total+=c
     return bd,total
-def calc_transport(distance_km, fuel_price):
+def calc_transport(distance_km, fuel_price, pump_per_m3=0.0):
     """Fuel cost per m³ for one full 10 m³ truck trip (no volume or pump input)."""
     if distance_km <= 0: raise ValueError("Distance must be greater than zero.")
     if fuel_price <= 0: raise ValueError("Fuel price must be greater than zero.")
@@ -37,16 +37,16 @@ def calc_transport(distance_km, fuel_price):
     fuel_per_truck = liters_per_truck * fuel_price
     return {"truck_capacity": TRUCK_CAPACITY, "liters_per_truck": liters_per_truck,
             "fuel_per_truck": fuel_per_truck, "fuel_per_m3": fuel_per_truck / TRUCK_CAPACITY,
-            "distance_km": distance_km, "fuel_price": fuel_price}
+            "distance_km": distance_km, "fuel_price": fuel_price, "pump_per_m3": pump_per_m3}
 def calc_sale_price(grade,uc,fc,mq,transport,margin=None):
     mat_bd,mat_cost=calc_material_cost(grade,uc,mq);fix_bd,fix_cost=calc_fixed_cost(fc)
     if margin is None: margin=DEFAULT_MARGINS[grade]
-    prod_cost=mat_cost+fix_cost+transport["fuel_per_m3"]
+    prod_cost=mat_cost+fix_cost+transport["fuel_per_m3"]+transport.get("pump_per_m3",0)
     sale_price=prod_cost*(1+margin)
     return {"mat_bd":mat_bd,"fix_bd":fix_bd,"mat_cost":mat_cost,"fix_cost":fix_cost,"transport":transport,"prod_cost":prod_cost,"margin":margin,"sale_price":sale_price,"profit":sale_price-prod_cost}
 def fmt_summary(grade,r):
     t=r["transport"]
-    lines=[f"🏢 *COBUILT READY MIX — {grade}*","",f"📍 {t['distance_km']:g} km  |  ⛽ ETB {t['fuel_price']:,.2f}/L","","```",f"{'Item':<24} {'ETB/m³':>10}","─"*36,f"{'Materials':<24} {r['mat_cost']:>10,.2f}",f"{'Fixed Costs':<24} {r['fix_cost']:>10,.2f}",f"{'Fuel Cost/m³':<24} {t['fuel_per_m3']:>10,.2f}","─"*36,f"{'Production Cost':<24} {r['prod_cost']:>10,.2f}",f"{'Margin':<24} {r['margin']*100:>9.1f}%","─"*36,f"{'Sale Price':<24} {r['sale_price']:>10,.2f}",f"{'Profit':<24} {r['profit']:>10,.2f}","```"]
+    lines=[f"🏢 *COBUILT READY MIX — {grade}*","",f"📍 {t['distance_km']:g} km  |  ⛽ ETB {t['fuel_price']:,.2f}/L  |  🏗 Pump ETB {t.get('pump_per_m3',0):,.2f}/m³","","```",f"{'Item':<24} {'ETB/m³':>10}","─"*36,f"{'Materials':<24} {r['mat_cost']:>10,.2f}",f"{'Fixed Costs':<24} {r['fix_cost']:>10,.2f}",f"{'Fuel Cost/m³':<24} {t['fuel_per_m3']:>10,.2f}",f"{'Pump Cost/m³':<24} {t.get('pump_per_m3',0):>10,.2f}","─"*36,f"{'Production Cost':<24} {r['prod_cost']:>10,.2f}",f"{'Margin':<24} {r['margin']*100:>9.1f}%","─"*36,f"{'Sale Price':<24} {r['sale_price']:>10,.2f}",f"{'Profit':<24} {r['profit']:>10,.2f}","```"]
     if r["mat_cost"]==0: lines.append("\n⚠️ _Material prices are 0 — set them in_ 💲 _Price List_")
     return "\n".join(lines)
 def fmt_breakdown(grade,r):
@@ -55,7 +55,7 @@ def fmt_breakdown(grade,r):
     for m,d in r["mat_bd"].items(): lines.append(f"{m:<14}{d['qty']:>7.2f}{d['unit_cost']:>8.2f}{d['cost']:>10,.2f}")
     lines.append("─"*42)
     for item,d in r["fix_bd"].items(): lines.append(f"{item:<14}{'—':>7}{'—':>8}{d['cost']:>10,.2f}")
-    lines+=[f"{'Fuel Cost/m³':<14}{'—':>7}{'—':>8}{t['fuel_per_m3']:>10,.2f}","─"*42,f"{'Prod Cost':<30}{r['prod_cost']:>10,.2f}",f"{'Margin':<30}{r['margin']*100:>9.1f}%",f"{'Sale Price':<30}{r['sale_price']:>10,.2f}","```","","🚛 *Transport Detail* (per 10 m³ truck)","```",f"{'Distance':<24}{t['distance_km']:>10g} km",f"{'Truck Capacity':<24}{t['truck_capacity']:>10} m³",f"{'Liters / Truck':<24}{t['liters_per_truck']:>10.1f} L",f"{'Fuel/Liter':<24}ETB {t['fuel_price']:>10,.2f}",f"{'Fuel / Truck':<24}ETB {t['fuel_per_truck']:>10,.2f}",f"{'Fuel per m³':<24}ETB {t['fuel_per_m3']:>10,.2f}","```"]
+    lines+=[f"{'Fuel Cost/m³':<14}{'—':>7}{'—':>8}{t['fuel_per_m3']:>10,.2f}",f"{'Pump Cost/m³':<14}{'—':>7}{'—':>8}{t.get('pump_per_m3',0):>10,.2f}","─"*42,f"{'Prod Cost':<30}{r['prod_cost']:>10,.2f}",f"{'Margin':<30}{r['margin']*100:>9.1f}%",f"{'Sale Price':<30}{r['sale_price']:>10,.2f}","```","","🚛 *Transport Detail* (per 10 m³ truck)","```",f"{'Distance':<24}{t['distance_km']:>10g} km",f"{'Truck Capacity':<24}{t['truck_capacity']:>10} m³",f"{'Liters / Truck':<24}{t['liters_per_truck']:>10.1f} L",f"{'Fuel/Liter':<24}ETB {t['fuel_price']:>10,.2f}",f"{'Fuel / Truck':<24}ETB {t['fuel_per_truck']:>10,.2f}",f"{'Fuel per m³':<24}ETB {t['fuel_per_m3']:>10,.2f}","```"]
     return "\n".join(lines)
 def price_list_text(ctx):
     uc=get_uc(ctx)
@@ -81,7 +81,7 @@ def mix_grade_text(ctx,grade):
         lines.append(f"{m:<14}{current:>8.2f}{marker}")
     lines.append("```\n_Select a material to update:_")
     return "\n".join(lines)
-(MAIN_MENU,SELECT_GRADES,ASK_CUSTOM_FUEL,UNUSED_STATE,ASK_DISTANCE,ASK_FUEL_PRICE,SHOW_RESULT,ENTER_CUSTOM_MARGIN,SETTINGS_MENU,SELECT_COST_MATERIAL,ENTER_COST,SELECT_MIX_GRADE,SELECT_MIX_MATERIAL,ENTER_MIX_QTY)=range(14)
+(MAIN_MENU,SELECT_GRADES,ASK_CUSTOM_FUEL,ASK_PUMP,ASK_DISTANCE,ASK_FUEL_PRICE,SHOW_RESULT,ENTER_CUSTOM_MARGIN,SETTINGS_MENU,SELECT_COST_MATERIAL,ENTER_COST,SELECT_MIX_GRADE,SELECT_MIX_MATERIAL,ENTER_MIX_QTY)=range(14)
 def main_menu_kb(): return InlineKeyboardMarkup([[InlineKeyboardButton("🏗  Grade Types",callback_data="goto_grades")],[InlineKeyboardButton("💲 Price List (per kg)",callback_data="goto_pricelist")],[InlineKeyboardButton("⚙️  Update Settings",callback_data="goto_settings")]])
 def settings_kb(): return InlineKeyboardMarkup([[InlineKeyboardButton("💲 Price List (per kg)",callback_data="goto_pricelist")],[InlineKeyboardButton("💰 Update Unit Costs",callback_data="goto_costs")],[InlineKeyboardButton("📐 Update Mix Quantities",callback_data="goto_mixqty")],[InlineKeyboardButton("🏠 Main Menu",callback_data="goto_main")]])
 def grades_kb(selected):
@@ -174,14 +174,18 @@ async def select_grades_handler(update,context):
         await q.edit_message_text(distance_prompt(selected),parse_mode="Markdown",reply_markup=step_kb(show_back=False))
         return ASK_DISTANCE
 def distance_prompt(selected):
-    return f"✅ Selected: *{', '.join(selected)}*\n\n*Step 1 of 2* — Project Distance\n\nEnter the distance from plant\nto project site in km:\n\n_Example: 25_"
+    return f"✅ Selected: *{', '.join(selected)}*\n\n*Step 1 of 3* — Project Distance\n\nEnter the distance from plant\nto project site in km:\n\n_Example: 25_"
 def fuel_kb():
     return InlineKeyboardMarkup([[InlineKeyboardButton(f"⛽ Use ETB {DEFAULT_FUEL_PRICE:g}/L (default)",callback_data="fuel_default")],[InlineKeyboardButton("✏️ Custom Fuel Price",callback_data="fuel_custom")],[InlineKeyboardButton("← Back",callback_data="step_back"),InlineKeyboardButton("❌ Cancel",callback_data="goto_main")]])
 def fuel_prompt(dist):
-    return f"✅ Distance: *{dist:g} km*\n\n*Step 2 of 2* — Fuel Price\n\nUse the default *ETB {DEFAULT_FUEL_PRICE:g}/L* or enter a custom price:"
-def run_calc(context,fuel_price):
-    grades=context.user_data["selected_grades"];dist=context.user_data["distance"]
-    uc=get_uc(context);fc=get_fc(context);mq=get_mq(context);transport=calc_transport(dist,fuel_price)
+    return f"✅ Distance: *{dist:g} km*\n\n*Step 2 of 3* — Fuel Price\n\nUse the default *ETB {DEFAULT_FUEL_PRICE:g}/L* or enter a custom price:"
+def pump_kb():
+    return InlineKeyboardMarkup([[InlineKeyboardButton("🚫 No Pump (0)",callback_data="pump_none")],[InlineKeyboardButton("← Back",callback_data="step_back"),InlineKeyboardButton("❌ Cancel",callback_data="goto_main")]])
+def pump_prompt(fuel_price):
+    return f"✅ Fuel: *ETB {fuel_price:,.2f}/L*\n\n*Step 3 of 3* — Pump Cost\n\nType the pump cost per m³ (ETB),\nor tap *No Pump*:\n\n_Example: 300_"
+def run_calc(context,pump_per_m3):
+    grades=context.user_data["selected_grades"];dist=context.user_data["distance"];fuel_price=context.user_data["fuel_price"]
+    uc=get_uc(context);fc=get_fc(context);mq=get_mq(context);transport=calc_transport(dist,fuel_price,pump_per_m3)
     context.user_data["transport"]=transport
     results=[(g,calc_sale_price(g,uc,fc,mq,transport)) for g in grades]
     context.user_data["results"]=results;context.user_data["result_idx"]=0
@@ -207,8 +211,8 @@ async def ask_fuel_price(update,context):
             await q.edit_message_text(distance_prompt(context.user_data.get("selected_grades",[])),parse_mode="Markdown",reply_markup=step_kb(show_back=False))
             return ASK_DISTANCE
         if d=="fuel_default":
-            text,kb=run_calc(context,DEFAULT_FUEL_PRICE)
-            await q.edit_message_text(text,parse_mode="Markdown",reply_markup=kb);return SHOW_RESULT
+            context.user_data["fuel_price"]=DEFAULT_FUEL_PRICE
+            await q.edit_message_text(pump_prompt(DEFAULT_FUEL_PRICE),parse_mode="Markdown",reply_markup=pump_kb());return ASK_PUMP
         if d=="fuel_custom":
             await q.edit_message_text("⛽ *Custom Fuel Price*\n\nEnter the fuel price per liter (ETB):\n\n_Example: 165.5_",parse_mode="Markdown",reply_markup=step_kb())
             return ASK_CUSTOM_FUEL
@@ -226,7 +230,25 @@ async def ask_custom_fuel(update,context):
         fuel_price=float(update.message.text.strip())
         if fuel_price<=0: raise ValueError
     except ValueError: await update.message.reply_text("❌ Please enter a valid positive number for fuel price (ETB/L).",reply_markup=step_kb());return ASK_CUSTOM_FUEL
-    text,kb=run_calc(context,fuel_price)
+    context.user_data["fuel_price"]=fuel_price
+    await update.message.reply_text(pump_prompt(fuel_price),parse_mode="Markdown",reply_markup=pump_kb())
+    return ASK_PUMP
+async def ask_pump(update,context):
+    if update.callback_query:
+        q=update.callback_query;await q.answer();d=q.data
+        if d=="goto_main": return await start(update,context)
+        if d=="step_back":
+            await q.edit_message_text(fuel_prompt(context.user_data.get("distance",0)),parse_mode="Markdown",reply_markup=fuel_kb())
+            return ASK_FUEL_PRICE
+        if d=="pump_none":
+            text,kb=run_calc(context,0.0)
+            await q.edit_message_text(text,parse_mode="Markdown",reply_markup=kb);return SHOW_RESULT
+        return ASK_PUMP
+    try:
+        pump=float(update.message.text.strip().replace(",",""))
+        if pump<0: raise ValueError
+    except ValueError: await update.message.reply_text("❌ Please enter a valid number for pump cost per m³ (ETB).",reply_markup=pump_kb());return ASK_PUMP
+    text,kb=run_calc(context,pump)
     await update.message.reply_text(text,parse_mode="Markdown",reply_markup=kb)
     return SHOW_RESULT
 def other_grade_kb(idx):
@@ -248,7 +270,7 @@ async def show_result_handler(update,context):
     if d.startswith("othergrades_"):
         idx=int(d.split("_",1)[1]);t=context.user_data.get("transport")
         if not t: return await start(update,context)
-        await q.edit_message_text(f"🔁 *Check Other Grade*\n\nSame info: *{t['distance_km']:g} km*, fuel *ETB {t['fuel_price']:,.2f}/L*\n\nPick a grade:",parse_mode="Markdown",reply_markup=other_grade_kb(idx))
+        await q.edit_message_text(f"🔁 *Check Other Grade*\n\nSame info: *{t['distance_km']:g} km*, fuel *ETB {t['fuel_price']:,.2f}/L*, pump *ETB {t.get('pump_per_m3',0):,.2f}/m³*\n\nPick a grade:",parse_mode="Markdown",reply_markup=other_grade_kb(idx))
         return SHOW_RESULT
     if d.startswith("og_"):
         grade=d[3:];t=context.user_data.get("transport")
@@ -374,7 +396,7 @@ async def run():
     logging.info("Starting COBUILT READY MIX Bot...")
     persistence=PicklePersistence(filepath=os.environ.get("DATA_FILE","/data/price_bot_data.pickle" if os.path.isdir("/data") else "bot_data.pickle"))
     app=Application.builder().token(BOT_TOKEN).persistence(persistence).build()
-    conv=ConversationHandler(entry_points=[CommandHandler("start",start)],states={MAIN_MENU:[CallbackQueryHandler(main_menu_handler)],SELECT_GRADES:[CallbackQueryHandler(select_grades_handler)],ASK_CUSTOM_FUEL:[MessageHandler(filters.TEXT&~filters.COMMAND,ask_custom_fuel),CallbackQueryHandler(ask_custom_fuel)],ASK_DISTANCE:[MessageHandler(filters.TEXT&~filters.COMMAND,ask_distance),CallbackQueryHandler(ask_distance)],ASK_FUEL_PRICE:[MessageHandler(filters.TEXT&~filters.COMMAND,ask_fuel_price),CallbackQueryHandler(ask_fuel_price)],SHOW_RESULT:[CallbackQueryHandler(show_result_handler)],ENTER_CUSTOM_MARGIN:[MessageHandler(filters.TEXT&~filters.COMMAND,enter_custom_margin)],SETTINGS_MENU:[CallbackQueryHandler(settings_handler)],SELECT_COST_MATERIAL:[CallbackQueryHandler(select_cost_material_handler)],ENTER_COST:[MessageHandler(filters.TEXT&~filters.COMMAND,enter_cost),CallbackQueryHandler(enter_cost)],SELECT_MIX_GRADE:[CallbackQueryHandler(select_mix_grade_handler)],SELECT_MIX_MATERIAL:[CallbackQueryHandler(select_mix_material_handler)],ENTER_MIX_QTY:[MessageHandler(filters.TEXT&~filters.COMMAND,enter_mix_qty),CallbackQueryHandler(enter_mix_qty)]},fallbacks=[CommandHandler("cancel",cancel),CommandHandler("start",start)],per_message=False)
+    conv=ConversationHandler(entry_points=[CommandHandler("start",start)],states={MAIN_MENU:[CallbackQueryHandler(main_menu_handler)],SELECT_GRADES:[CallbackQueryHandler(select_grades_handler)],ASK_CUSTOM_FUEL:[MessageHandler(filters.TEXT&~filters.COMMAND,ask_custom_fuel),CallbackQueryHandler(ask_custom_fuel)],ASK_PUMP:[MessageHandler(filters.TEXT&~filters.COMMAND,ask_pump),CallbackQueryHandler(ask_pump)],ASK_DISTANCE:[MessageHandler(filters.TEXT&~filters.COMMAND,ask_distance),CallbackQueryHandler(ask_distance)],ASK_FUEL_PRICE:[MessageHandler(filters.TEXT&~filters.COMMAND,ask_fuel_price),CallbackQueryHandler(ask_fuel_price)],SHOW_RESULT:[CallbackQueryHandler(show_result_handler)],ENTER_CUSTOM_MARGIN:[MessageHandler(filters.TEXT&~filters.COMMAND,enter_custom_margin)],SETTINGS_MENU:[CallbackQueryHandler(settings_handler)],SELECT_COST_MATERIAL:[CallbackQueryHandler(select_cost_material_handler)],ENTER_COST:[MessageHandler(filters.TEXT&~filters.COMMAND,enter_cost),CallbackQueryHandler(enter_cost)],SELECT_MIX_GRADE:[CallbackQueryHandler(select_mix_grade_handler)],SELECT_MIX_MATERIAL:[CallbackQueryHandler(select_mix_material_handler)],ENTER_MIX_QTY:[MessageHandler(filters.TEXT&~filters.COMMAND,enter_mix_qty),CallbackQueryHandler(enter_mix_qty)]},fallbacks=[CommandHandler("cancel",cancel),CommandHandler("start",start)],per_message=False)
     app.add_handler(conv)
     await app.initialize();await app.start();await app.updater.start_polling()
     logging.info("Bot is running!")
