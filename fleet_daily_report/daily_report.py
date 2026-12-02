@@ -108,8 +108,11 @@ def send_telegram(token, chat_id, text):
 
 
 def main():
+    wtoken = re.sub(r"[\s\"']", "", os.environ.get("WIALON_TOKEN", ""))
+    if len(wtoken) != 72:
+        raise RuntimeError(f"WIALON_TOKEN should be 72 characters, got {len(wtoken)}")
     day, drains = yesterday_drains(
-        os.environ["WIALON_TOKEN"],
+        wtoken,
         int(os.environ.get("WIALON_RESOURCE_ID", "29779667")),
         int(os.environ.get("WIALON_GROUP_ID", "30073458")))
     msg = build_message(day, drains)
