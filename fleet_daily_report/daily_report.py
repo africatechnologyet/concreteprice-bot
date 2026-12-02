@@ -12,6 +12,7 @@ Environment variables:
   WIALON_GROUP_ID    Any unit group id used as report object (default 30073458)
   DRY_RUN=1          Print the message instead of sending it
 """
+import html
 import json
 import os
 import re
@@ -92,14 +93,27 @@ def yesterday_drains(token, resource_id, group_id):
 
 def build_message(day, drains):
     head = f"📊 የትናንት የተሽከርካሪዎች ሪፖርት ({MONTHS[day.month - 1]} {day.day})"
+    head = html.escape(head)
     if not drains:
         return head + "\n\nትናንት ነዳጅ ያወረደ የለም ✅"
-    items = "   ".join(f"🚚 {name}-{vol:.1f}ሊ" for name, vol in drains)
-    return head + "\n\nነዳጅ ያወረዱ " + items
+    rows = []
+    for name, _ in drains:
+        plate, _, driver = name.partition(" ")
+        rows.append((plate, driver))
+    pw = max(len(p) for p, _ in rows)
+    dw = max(len(d) for _, d in rows)
+    lines = []
+    for i, ((plate, driver), (_, vol)) in enumerate(zip(rows, drains), 1):
+        lines.append(f"{i}  {plate.ljust(pw)}  {driver.ljust(dw)}  {vol:6.1f} ሊትር")
+    total = sum(v for _, v in drains)
+    table = html.escape("\n".join(lines))
+    return (f"{head}\nነዳጅ ያወረዱ\n<pre>{table}</pre>\n"
+            f"ጠቅላላ  {len(drains)} ተሽከርካሪዎች  -  {total:.1f} ሊትር ያህል ወርዷል።")
 
 
 def send_telegram(token, chat_id, text):
-    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
+    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text,
+                                   "parse_mode": "HTML"}).encode()
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=60) as r:
         res = json.loads(r.read().decode())
