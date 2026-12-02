@@ -1,0 +1,128 @@
+"""CoBuilt daily fuel-drain report.
+
+Runs once a day (Render cron job). Pulls yesterday's fuel drains per truck
+from Translink (Wialon Hosting API) and posts one Amharic message to the
+CoBuilt Operation Updates Telegram group.
+
+Environment variables:
+  WIALON_TOKEN       Translink/Wialon access token (read-only)
+  TELEGRAM_TOKEN     Bot token of @CobuiltFleetbot
+  TELEGRAM_CHAT_ID   Group chat id (e.g. -1005604325795)
+  WIALON_RESOURCE_ID Resource that runs reports (default 29779667)
+  WIALON_GROUP_ID    Any unit group id used as report object (default 30073458)
+  DRY_RUN=1          Print the message instead of sending it
+"""
+import json
+import os
+import re
+import sys
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+API = "https://hst-api.wialon.com/wialon/ajax.html"
+ADDIS = timezone(timedelta(hours=3))
+MONTHS = ["ጃንዋሪ", "ፌብሩዋሪ", "ማርች", "ኤፕሪል", "ሜይ", "ጁን",
+          "ጁላይ", "ኦገስት", "ሴፕቴምበር", "ኦክቶበር", "ኖቬምበር", "ዲሴምበር"]
+
+
+def wialon(svc, params, sid=None):
+    data = {"svc": svc, "params": json.dumps(params)}
+    if sid:
+        data["sid"] = sid
+    req = urllib.request.Request(API, data=urllib.parse.urlencode(data).encode())
+    with urllib.request.urlopen(req, timeout=120) as r:
+        res = json.loads(r.read().decode())
+    if isinstance(res, dict) and res.get("error"):
+        raise RuntimeError(f"Wialon {svc} error {res['error']}: {res}")
+    return res
+
+
+def litres(text):
+    m = re.search(r"\d+(?:\.\d+)?", str(text))
+    return float(m.group()) if m else 0.0
+
+
+def clean_name(name):
+    # drop leading emoji/status markers such as "🟢"
+    return re.sub(r"^[^0-9A-Za-zሀ-፿]+", "", name).strip()
+
+
+def yesterday_drains(token, resource_id, group_id):
+    sid = wialon("token/login", {"token": token, "fl": 1})["eid"]
+    try:
+        units = wialon("core/search_items", {
+            "spec": {"itemsType": "avl_unit", "propName": "sys_name",
+                     "propValueMask": "*", "sortType": "sys_name"},
+            "force": 1, "flags": 1, "from": 0, "to": 0}, sid)["items"]
+        cols = ["thefted", "thefts_count"]
+        tpl = {"id": 0, "n": "daily", "ct": "avl_unit_group", "p": "",
+               "tbl": [{"n": "unit_group_generic", "l": "g",
+                        "c": json.dumps(cols), "cl": json.dumps(cols),
+                        "s": "", "sl": "", "p": "",
+                        "sch": {"f1": 0, "f2": 0, "t1": 0, "t2": 0, "m": 0, "y": 0, "w": 0},
+                        "f": 0}]}
+        today = datetime.now(ADDIS).replace(hour=0, minute=0, second=0, microsecond=0)
+        start = today - timedelta(days=1)
+        wialon("report/cleanup_result", {}, sid)
+        rep = wialon("report/exec_report", {
+            "reportResourceId": resource_id, "reportTemplateId": 0,
+            "reportTemplate": tpl, "reportObjectId": group_id,
+            "reportObjectSecId": 0,
+            "reportObjectIdList": [u["id"] for u in units],
+            "interval": {"from": int(start.timestamp()),
+                         "to": int(today.timestamp()) - 1, "flags": 0}}, sid)
+        drains = []
+        tables = rep.get("reportResult", {}).get("tables", [])
+        if tables:
+            rows = wialon("report/get_result_rows",
+                          {"tableIndex": 0, "indexFrom": 0, "indexTo": tables[0]["rows"]}, sid)
+            for row in rows:
+                c = [v.get("t") if isinstance(v, dict) else v for v in row["c"]]
+                vol = litres(c[1])
+                if vol > 0:
+                    drains.append((clean_name(c[0]), vol))
+        return start, drains
+    finally:
+        try:
+            wialon("core/logout", {}, sid)
+        except Exception:
+            pass
+
+
+def build_message(day, drains):
+    head = f"📊 የትናንት የተሽከርካሪዎች ሪፖርት ({MONTHS[day.month - 1]} {day.day})"
+    if not drains:
+        return head + "\n\nትናንት ነዳጅ ያወረደ የለም ✅"
+    items = "   ".join(f"🚚 {name}-{vol:.1f}ሊ" for name, vol in drains)
+    return head + "\n\nነዳጅ ያወረዱ " + items
+
+
+def send_telegram(token, chat_id, text):
+    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=60) as r:
+        res = json.loads(r.read().decode())
+    if not res.get("ok"):
+        raise RuntimeError(f"Telegram error: {res}")
+
+
+def main():
+    day, drains = yesterday_drains(
+        os.environ["WIALON_TOKEN"],
+        int(os.environ.get("WIALON_RESOURCE_ID", "29779667")),
+        int(os.environ.get("WIALON_GROUP_ID", "30073458")))
+    msg = build_message(day, drains)
+    print(msg)
+    if os.environ.get("DRY_RUN") == "1":
+        return
+    send_telegram(os.environ["TELEGRAM_TOKEN"], os.environ["TELEGRAM_CHAT_ID"], msg)
+    print("Sent to Telegram.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        print(f"FAILED: {e}", file=sys.stderr)
+        sys.exit(1)
