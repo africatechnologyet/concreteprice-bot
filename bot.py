@@ -372,7 +372,7 @@ async def cancel(update,context):
 async def run():
     BOT_TOKEN=os.environ["BOT_TOKEN"]
     logging.info("Starting COBUILT READY MIX Bot...")
-    persistence=PicklePersistence(filepath=os.environ.get("DATA_FILE","bot_data.pickle"))
+    persistence=PicklePersistence(filepath=os.environ.get("DATA_FILE","/data/price_bot_data.pickle" if os.path.isdir("/data") else "bot_data.pickle"))
     app=Application.builder().token(BOT_TOKEN).persistence(persistence).build()
     conv=ConversationHandler(entry_points=[CommandHandler("start",start)],states={MAIN_MENU:[CallbackQueryHandler(main_menu_handler)],SELECT_GRADES:[CallbackQueryHandler(select_grades_handler)],ASK_CUSTOM_FUEL:[MessageHandler(filters.TEXT&~filters.COMMAND,ask_custom_fuel),CallbackQueryHandler(ask_custom_fuel)],ASK_DISTANCE:[MessageHandler(filters.TEXT&~filters.COMMAND,ask_distance),CallbackQueryHandler(ask_distance)],ASK_FUEL_PRICE:[MessageHandler(filters.TEXT&~filters.COMMAND,ask_fuel_price),CallbackQueryHandler(ask_fuel_price)],SHOW_RESULT:[CallbackQueryHandler(show_result_handler)],ENTER_CUSTOM_MARGIN:[MessageHandler(filters.TEXT&~filters.COMMAND,enter_custom_margin)],SETTINGS_MENU:[CallbackQueryHandler(settings_handler)],SELECT_COST_MATERIAL:[CallbackQueryHandler(select_cost_material_handler)],ENTER_COST:[MessageHandler(filters.TEXT&~filters.COMMAND,enter_cost),CallbackQueryHandler(enter_cost)],SELECT_MIX_GRADE:[CallbackQueryHandler(select_mix_grade_handler)],SELECT_MIX_MATERIAL:[CallbackQueryHandler(select_mix_material_handler)],ENTER_MIX_QTY:[MessageHandler(filters.TEXT&~filters.COMMAND,enter_mix_qty),CallbackQueryHandler(enter_mix_qty)]},fallbacks=[CommandHandler("cancel",cancel),CommandHandler("start",start)],per_message=False)
     app.add_handler(conv)
