@@ -9,6 +9,7 @@ DEFAULT_MIX_QTY={"Cement":[190,270,265,280,300,320,350,390,460,500,560],"Sand":[
 DEFAULT_MARGINS={"C5":0.13,"C10":0.13,"C15":0.10,"C20":0.13,"C25":0.13,"C30":0.13,"C35":0.13,"C40":0.11,"C45":0.13,"C50":0.13,"C60":0.13}
 TRUCK_CAPACITY=10
 DEFAULT_FUEL_PRICE=180.0
+DEFAULT_PUMP_COST=550.0
 FUEL_CONSUMPTION=1
 def grade_index(g): return GRADES.index(g)
 def get_uc(ctx):
@@ -180,9 +181,9 @@ def fuel_kb():
 def fuel_prompt(dist):
     return f"✅ Distance: *{dist:g} km*\n\n*Step 2 of 3* — Fuel Price\n\nUse the default *ETB {DEFAULT_FUEL_PRICE:g}/L* or enter a custom price:"
 def pump_kb():
-    return InlineKeyboardMarkup([[InlineKeyboardButton("🚫 No Pump (0)",callback_data="pump_none")],[InlineKeyboardButton("← Back",callback_data="step_back"),InlineKeyboardButton("❌ Cancel",callback_data="goto_main")]])
+    return InlineKeyboardMarkup([[InlineKeyboardButton(f"🏗 Pump ETB {DEFAULT_PUMP_COST:g}/m³",callback_data="pump_default"),InlineKeyboardButton("🚫 No Pump",callback_data="pump_none")],[InlineKeyboardButton("← Back",callback_data="step_back"),InlineKeyboardButton("❌ Cancel",callback_data="goto_main")]])
 def pump_prompt(fuel_price):
-    return f"✅ Fuel: *ETB {fuel_price:,.2f}/L*\n\n*Step 3 of 3* — Pump Cost\n\nType the pump cost per m³ (ETB),\nor tap *No Pump*:\n\n_Example: 300_"
+    return f"✅ Fuel: *ETB {fuel_price:,.2f}/L*\n\n*Step 3 of 3* — Pump Cost\n\nTap *Pump {DEFAULT_PUMP_COST:g}* or *No Pump*,\nor type a different pump cost per m³ (ETB):"
 def run_calc(context,pump_per_m3):
     grades=context.user_data["selected_grades"];dist=context.user_data["distance"];fuel_price=context.user_data["fuel_price"]
     uc=get_uc(context);fc=get_fc(context);mq=get_mq(context);transport=calc_transport(dist,fuel_price,pump_per_m3)
@@ -240,8 +241,8 @@ async def ask_pump(update,context):
         if d=="step_back":
             await q.edit_message_text(fuel_prompt(context.user_data.get("distance",0)),parse_mode="Markdown",reply_markup=fuel_kb())
             return ASK_FUEL_PRICE
-        if d=="pump_none":
-            text,kb=run_calc(context,0.0)
+        if d in ("pump_none","pump_default"):
+            text,kb=run_calc(context,DEFAULT_PUMP_COST if d=="pump_default" else 0.0)
             await q.edit_message_text(text,parse_mode="Markdown",reply_markup=kb);return SHOW_RESULT
         return ASK_PUMP
     try:
