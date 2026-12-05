@@ -111,8 +111,9 @@ def build_message(day, drains):
             f"ጠቅላላ  {len(drains)} ተሽከርካሪዎች  -  {total:.1f} ሊትር ያህል ወርዷል።")
 
 
-BRAKE_G = 0.35   # harsh braking threshold (g)
-ACCEL_G = 0.30   # harsh acceleration threshold (g)
+BRAKE_G = 0.60   # harsh braking threshold (g) - calibrated on real tracker data
+ACCEL_G = 0.70   # harsh acceleration threshold (g)
+MIN_SPEED = 10   # ignore bumps while stopped/crawling (km/h)
 
 
 def count_events(msgs, param, threshold):
@@ -127,9 +128,11 @@ def count_events(msgs, param, threshold):
             v = float(v)
         except (TypeError, ValueError):
             continue
-        if v >= threshold and not above:
+        speed = ((m.get("pos") or {}).get("s")) or 0
+        hit = v >= threshold and speed >= MIN_SPEED
+        if hit and not above:
             events += 1
-        above = v >= threshold
+        above = hit
     return events if seen else None
 
 
