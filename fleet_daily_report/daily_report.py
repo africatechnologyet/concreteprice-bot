@@ -188,6 +188,49 @@ def build_harsh_message(day, rows):
             f"✅ ምንም ያልተመዘገበባቸው: {clean} ተሽከርካሪዎች")
 
 
+WARN_AT = 3      # warn a driver once per day when a count reaches this
+SLOT_MIN = 30    # watch runs every 30 minutes
+
+
+def watch_warnings(token, slot_end):
+    """Return warning texts for trucks whose count today crossed WARN_AT in the last slot."""
+    day_start = slot_end.replace(hour=0, minute=0, second=0, microsecond=0)
+    slot_start = slot_end - timedelta(minutes=SLOT_MIN)
+    if slot_start < day_start:
+        return []
+    sid = wialon("token/login", {"token": token, "fl": 1})["eid"]
+    warnings = []
+    try:
+        units = wialon("core/search_items", {
+            "spec": {"itemsType": "avl_unit", "propName": "sys_name",
+                     "propValueMask": "*", "sortType": "sys_name"},
+            "force": 1, "flags": 1, "from": 0, "to": 0}, sid)["items"]
+        for u in units:
+            res = wialon("messages/load_interval", {
+                "itemId": u["id"], "timeFrom": int(day_start.timestamp()),
+                "timeTo": int(slot_end.timestamp()) - 1,
+                "flags": 0, "flagsMask": 0xFF00, "loadCount": 0xFFFFFFFF}, sid)
+            msgs = sorted(res.get("messages", []), key=lambda m: m.get("t", 0))
+            wialon("messages/unload", {}, sid)
+            before = [m for m in msgs if m.get("t", 0) < slot_start.timestamp()]
+            name = clean_name(u["nm"])
+            for param, th, what in (
+                    ("wln_brk_max", BRAKE_G, "ፍሬን አያያዝ"),
+                    ("wln_accel_max", ACCEL_G, "የፍጥነት አጨማመር")):
+                now_n = count_events(msgs, param, th) or 0
+                prev_n = count_events(before, param, th) or 0
+                if prev_n < WARN_AT <= now_n:
+                    warnings.append(
+                        f"{name} ዛሬ {now_n} ግዜ ያክል ትክክል ያለሆነ {what} ተጠቅመሃል። "
+                        f"እባክህ ተጠንቅቀህ አሽከርክር!")
+        return warnings
+    finally:
+        try:
+            wialon("core/logout", {}, sid)
+        except Exception:
+            pass
+
+
 def send_telegram(token, chat_id, text):
     data = urllib.parse.urlencode({"chat_id": chat_id, "text": text,
                                    "parse_mode": "HTML"}).encode()
@@ -205,6 +248,29 @@ def main():
     only = os.environ.get("ONLY", "").strip().lower()
     dry = os.environ.get("DRY_RUN") == "1"
     errors = []
+
+    # The job runs every 30 minutes. Daily reports only go out in the 08:00 slot;
+    # the harsh-driving watch runs every time.
+    now = datetime.now(ADDIS)
+    slot_end = now.replace(minute=(now.minute // SLOT_MIN) * SLOT_MIN, second=0, microsecond=0)
+    daily_slot = os.environ.get("DAILY_HOUR", "8")
+    is_daily = slot_end.hour == int(daily_slot) and slot_end.minute == 0
+    if only in ("", "all") and not is_daily:
+        only = "watch"
+    drivers_chat = os.environ.get("DRIVERS_CHAT_ID")
+
+    if only in ("", "all", "watch") and drivers_chat:
+        try:
+            for w in watch_warnings(wtoken, slot_end):
+                print(w)
+                if not dry:
+                    send_telegram(os.environ["TELEGRAM_TOKEN"], drivers_chat, html.escape(w))
+        except Exception as e:
+            errors.append(f"watch: {e}")
+        if only == "watch":
+            if errors:
+                raise RuntimeError("; ".join(errors))
+            return
 
     if only in ("", "all", "fuel"):
         try:
