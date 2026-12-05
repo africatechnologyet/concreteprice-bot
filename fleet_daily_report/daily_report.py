@@ -206,7 +206,7 @@ def main():
     dry = os.environ.get("DRY_RUN") == "1"
     errors = []
 
-    if only in ("", "fuel"):
+    if only in ("", "all", "fuel"):
         try:
             day, drains = yesterday_drains(
                 wtoken,
@@ -221,7 +221,7 @@ def main():
             errors.append(f"fuel: {e}")
 
     drivers_chat = os.environ.get("DRIVERS_CHAT_ID")
-    if only in ("", "harsh") and drivers_chat:
+    if only in ("", "all", "harsh") and drivers_chat:
         try:
             day, rows = yesterday_harsh(wtoken)
             msg = build_harsh_message(day, rows)
