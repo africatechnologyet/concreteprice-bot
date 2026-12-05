@@ -111,6 +111,80 @@ def build_message(day, drains):
             f"ጠቅላላ  {len(drains)} ተሽከርካሪዎች  -  {total:.1f} ሊትር ያህል ወርዷል።")
 
 
+BRAKE_G = 0.35   # harsh braking threshold (g)
+ACCEL_G = 0.30   # harsh acceleration threshold (g)
+
+
+def count_events(msgs, param, threshold):
+    """Count separate episodes where param >= threshold (consecutive messages = one event)."""
+    events, above, seen = 0, False, False
+    for m in msgs:
+        v = (m.get("p") or {}).get(param)
+        if v is None:
+            continue
+        seen = True
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            continue
+        if v >= threshold and not above:
+            events += 1
+        above = v >= threshold
+    return events if seen else None
+
+
+def yesterday_harsh(token):
+    sid = wialon("token/login", {"token": token, "fl": 1})["eid"]
+    try:
+        units = wialon("core/search_items", {
+            "spec": {"itemsType": "avl_unit", "propName": "sys_name",
+                     "propValueMask": "*", "sortType": "sys_name"},
+            "force": 1, "flags": 1, "from": 0, "to": 0}, sid)["items"]
+        today = datetime.now(ADDIS).replace(hour=0, minute=0, second=0, microsecond=0)
+        start = today - timedelta(days=1)
+        result = []
+        for u in units:
+            res = wialon("messages/load_interval", {
+                "itemId": u["id"], "timeFrom": int(start.timestamp()),
+                "timeTo": int(today.timestamp()) - 1,
+                "flags": 0, "flagsMask": 0xFF00, "loadCount": 0xFFFFFFFF}, sid)
+            msgs = sorted(res.get("messages", []), key=lambda m: m.get("t", 0))
+            wialon("messages/unload", {}, sid)
+            brk = count_events(msgs, "wln_brk_max", BRAKE_G)
+            acc = count_events(msgs, "wln_accel_max", ACCEL_G)
+            if brk is None and acc is None:
+                continue  # tracker doesn't report these readings
+            result.append((clean_name(u["nm"]), brk or 0, acc or 0))
+        return start, result
+    finally:
+        try:
+            wialon("core/logout", {}, sid)
+        except Exception:
+            pass
+
+
+def build_harsh_message(day, rows):
+    head = html.escape(f"📊 የትናንት የአሽከርካሪዎች ሪፖርት ({MONTHS[day.month - 1]} {day.day})")
+    sub = "ድንገተኛ ፍሬን መያዝ እና ድንገተኛ ፍጥነት መጨመር"
+    if not rows:
+        return head + "\n" + sub + "\n\nመረጃ አልተገኘም።"
+    rows = sorted(rows, key=lambda r: -(r[1] + r[2]))
+    split = [(n.partition(" ")[0], n.partition(" ")[2], b, a) for n, b, a in rows]
+    pw = max(len(p) for p, *_ in split)
+    dw = max(len(d) for _, d, *_ in split)
+    lines = []
+    for i, (plate, driver, b, a) in enumerate(split, 1):
+        flag = " ⚠️" if b + a > 0 else ""
+        lines.append(f"{i}  {plate.ljust(pw)}  {driver.ljust(dw)}  ፍሬን {b:>2}  ፍጥነት {a:>2}{flag}")
+    tb = sum(r[2] for r in split)
+    ta = sum(r[3] for r in split)
+    clean = sum(1 for r in split if r[2] + r[3] == 0)
+    table = html.escape("\n".join(lines))
+    return (f"{head}\n{sub}\n<pre>{table}</pre>\n"
+            f"ጠቅላላ: ድንገተኛ ፍሬን {tb} ጊዜ  |  ድንገተኛ ፍጥነት መጨመር {ta} ጊዜ\n"
+            f"✅ ምንም ያልተመዘገበባቸው: {clean} ተሽከርካሪዎች")
+
+
 def send_telegram(token, chat_id, text):
     data = urllib.parse.urlencode({"chat_id": chat_id, "text": text,
                                    "parse_mode": "HTML"}).encode()
@@ -125,16 +199,38 @@ def main():
     wtoken = re.sub(r"[\s\"']", "", os.environ.get("WIALON_TOKEN", ""))
     if len(wtoken) != 72:
         raise RuntimeError(f"WIALON_TOKEN should be 72 characters, got {len(wtoken)}")
-    day, drains = yesterday_drains(
-        wtoken,
-        int(os.environ.get("WIALON_RESOURCE_ID", "29779667")),
-        int(os.environ.get("WIALON_GROUP_ID", "30073458")))
-    msg = build_message(day, drains)
-    print(msg)
-    if os.environ.get("DRY_RUN") == "1":
-        return
-    send_telegram(os.environ["TELEGRAM_TOKEN"], os.environ["TELEGRAM_CHAT_ID"], msg)
-    print("Sent to Telegram.")
+    only = os.environ.get("ONLY", "").strip().lower()
+    dry = os.environ.get("DRY_RUN") == "1"
+    errors = []
+
+    if only in ("", "fuel"):
+        try:
+            day, drains = yesterday_drains(
+                wtoken,
+                int(os.environ.get("WIALON_RESOURCE_ID", "29779667")),
+                int(os.environ.get("WIALON_GROUP_ID", "30073458")))
+            msg = build_message(day, drains)
+            print(msg)
+            if not dry:
+                send_telegram(os.environ["TELEGRAM_TOKEN"], os.environ["TELEGRAM_CHAT_ID"], msg)
+                print("Fuel report sent.")
+        except Exception as e:
+            errors.append(f"fuel: {e}")
+
+    drivers_chat = os.environ.get("DRIVERS_CHAT_ID")
+    if only in ("", "harsh") and drivers_chat:
+        try:
+            day, rows = yesterday_harsh(wtoken)
+            msg = build_harsh_message(day, rows)
+            print(msg)
+            if not dry:
+                send_telegram(os.environ["TELEGRAM_TOKEN"], drivers_chat, msg)
+                print("Harsh driving report sent.")
+        except Exception as e:
+            errors.append(f"harsh: {e}")
+
+    if errors:
+        raise RuntimeError("; ".join(errors))
 
 
 if __name__ == "__main__":
