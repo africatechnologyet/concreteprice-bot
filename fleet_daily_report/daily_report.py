@@ -231,6 +231,25 @@ def watch_warnings(token, slot_end):
             pass
 
 
+WARN_OVER = 3  # send a personal warning when a driver has MORE than this many events
+
+
+def build_driver_warnings(rows):
+    """One warning message per truck whose braking or acceleration count is > WARN_OVER."""
+    msgs = []
+    for name, brk, acc in rows:
+        parts = []
+        if brk > WARN_OVER:
+            parts.append(f"ትላንት ({brk}) ግዜ ያክል ትክክል ያለሆነ ፍሬን አያያዝ ተጠቅመሃል።")
+        if acc > WARN_OVER:
+            prefix = "እንዲሁም " if parts else "ትላንት "
+            parts.append(f"{prefix}({acc}) ግዜ ያክል ትክክል ያለሆነ የፍጥነት አጨማመር ተጠቅመሃል።")
+        if parts:
+            msgs.append(html.escape(f"{name} " + " ".join(parts)
+                                    + " እባክህ ተጠንቅቀህ አሽከርክር!\nCoBuilt Concrete, Fleet Managment"))
+    return msgs
+
+
 def send_telegram(token, chat_id, text):
     data = urllib.parse.urlencode({"chat_id": chat_id, "text": text,
                                    "parse_mode": "HTML"}).encode()
@@ -292,9 +311,15 @@ def main():
             day, rows = yesterday_harsh(wtoken)
             msg = build_harsh_message(day, rows)
             print(msg)
+            warnings = build_driver_warnings(rows)
+            for w in warnings:
+                print("---\n" + w)
             if not dry:
                 send_telegram(os.environ["TELEGRAM_TOKEN"], drivers_chat, msg)
                 print("Harsh driving report sent.")
+                for w in warnings:
+                    send_telegram(os.environ["TELEGRAM_TOKEN"], drivers_chat, w)
+                print(f"{len(warnings)} driver warnings sent.")
         except Exception as e:
             errors.append(f"harsh: {e}")
 
